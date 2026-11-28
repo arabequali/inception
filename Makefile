@@ -96,23 +96,36 @@ install:
 		| $(SUDO) tee /etc/apt/sources.list.d/docker.list > /dev/null
 	@$(SUDO) cat /etc/apt/sources.list.d/docker.list
 	@echo "==> Refreshing the package lists"
-	@if ! $(SUDO) apt-get update 2>&1 | tee /tmp/inception-apt.log | tail -3; then \
-		echo "WARNING: apt-get update reported an error (see /tmp/inception-apt.log)"; fi
-	@if grep -q "NO_PUBKEY" /tmp/inception-apt.log; then \
-		echo "ERROR: apt still cannot verify the Docker repository."; \
-		echo "       sudo ls -l /etc/apt/keyrings/docker.asc"; \
-		echo "       gpg --show-keys --with-fingerprint /etc/apt/keyrings/docker.asc"; \
-		echo "       The Docker key fingerprint must be"; \
-		echo "       9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88"; \
-		echo "       Also check the architecture on the repo line:"; \
-		echo "       dpkg --print-architecture   (must match arch= in docker.list)"; \
-		exit 1; \
-	else \
+	@$(SUDO) apt-get update 2>&1 | tee /tmp/inception-apt.log | tail -3 || true
+	@if ! grep -q "NO_PUBKEY\|not signed\|unsupported filetype" /tmp/inception-apt.log; then \
 		echo "Docker repository signature verified"; \
+	else \
+		echo "WARNING: apt still cannot verify the Docker repository."; \
+		echo "         Cleaning the apt lists and the keyring, then retrying once..."; \
+		$(SUDO) rm -rf /var/lib/apt/lists/download.docker.com* \
+			/var/lib/apt/lists/partial/download.docker.com*; \
+		$(SUDO) rm -f /etc/apt/keyrings/docker.asc /etc/apt/keyrings/docker.gpg; \
+		$(SUDO) curl -fsSL https://download.docker.com/linux/$(DOCKER_ID)/gpg \\
+			| $(SUDO) gpg --dearmor --yes -o /etc/apt/keyrings/docker.asc; \
+		$(SUDO) chmod a+r /etc/apt/keyrings/docker.asc; \
+		$(SUDO) apt-get update 2>&1 | tee /tmp/inception-apt.log | tail -3 || true; \
+		if ! grep -q "NO_PUBKEY\|not signed\|unsupported filetype" /tmp/inception-apt.log; then \
+			echo "Docker repository signature verified (after retry)"; \
+		else \
+			echo "WARNING: apt still rejects the Docker repository."; \
+			echo "         Using the Ubuntu/Debian Docker packages instead."; \
+			echo "1" > /tmp/inception-no-docker-repo; \
+		fi; \
 	fi
 	@echo "==> Installing the packages"
-	$(SUDO) apt-get install -y --no-install-recommends \
-		docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+	@if [ -f /tmp/inception-no-docker-repo ]; then \
+		echo "   using docker.io + docker-compose-plugin from the distribution"; \
+		$(SUDO) apt-get install -y --no-install-recommends \
+			docker.io docker-compose-plugin docker-buildx-plugin; \
+	else \
+		$(SUDO) apt-get install -y --no-install-recommends \
+			docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; \
+	fi
 	@echo "==> Enabling the docker service"
 	@$(SUDO) systemctl enable --now docker
 	@echo "==> Adding $(USER) to the docker group"
