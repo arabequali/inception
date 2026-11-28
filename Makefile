@@ -105,7 +105,7 @@ install:
 		$(SUDO) rm -rf /var/lib/apt/lists/download.docker.com* \
 			/var/lib/apt/lists/partial/download.docker.com*; \
 		$(SUDO) rm -f /etc/apt/keyrings/docker.asc /etc/apt/keyrings/docker.gpg; \
-		$(SUDO) curl -fsSL https://download.docker.com/linux/$(DOCKER_ID)/gpg \\
+		$(SUDO) curl -fsSL https://download.docker.com/linux/$(DOCKER_ID)/gpg \
 			| $(SUDO) gpg --dearmor --yes -o /etc/apt/keyrings/docker.asc; \
 		$(SUDO) chmod a+r /etc/apt/keyrings/docker.asc; \
 		$(SUDO) apt-get update 2>&1 | tee /tmp/inception-apt.log | tail -3 || true; \
