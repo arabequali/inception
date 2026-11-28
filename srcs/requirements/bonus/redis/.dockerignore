@@ -1,0 +1,5 @@
+# Build context hygiene.
+.git
+*.md
+.env
+secrets

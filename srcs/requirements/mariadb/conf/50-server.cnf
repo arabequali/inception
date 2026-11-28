@@ -1,0 +1,38 @@
+# ---------------------------------------------------------------------------
+# MariaDB server configuration - Inception
+# ---------------------------------------------------------------------------
+
+[mysqld]
+
+# Listen on every interface so the wordpress container can reach us over the
+# dedicated docker network (127.0.0.1 would only allow in-container access).
+bind-address            = 0.0.0.0
+port                    = 3306
+
+# Defaults kept small on purpose: this is a school VM.
+max_connections         = 100
+key_buffer_size         = 16M
+
+# InnoDB tuning (small VM)
+innodb_buffer_pool_size = 64M
+innodb_log_file_size    = 16M
+
+# A crash must not leave the volume in a state where the container can't
+# restart: keep InnoDB recovery conservative.
+innodb_flush_log_at_trx_commit = 1
+
+# Never let MariaDB refuse a connection because of reverse DNS on the
+# docker bridge network.
+skip-name-resolve
+
+# UTF-8 everywhere (WordPress requirement)
+character-set-server    = utf8mb4
+collation-server        = utf8mb4_unicode_ci
+
+# No unix_socket plugin for root: we authenticate with the root password
+# from Docker secrets, from any host of the docker network.
+[mysql]
+default-character-set   = utf8mb4
+
+[client]
+port                    = 3306

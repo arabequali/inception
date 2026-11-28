@@ -1,0 +1,5 @@
+# Build context hygiene: only what the image needs is sent to the daemon.
+.git
+*.md
+.env
+secrets

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inception — ${DOMAIN_NAME}</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="hero">
+        <p class="eyebrow">42 — System Administration</p>
+        <h1>Inception</h1>
+        <p class="subtitle">A small, containerised infrastructure: NGINX, WordPress&nbsp;+&nbsp;php-fpm and MariaDB, all built from our own Dockerfiles.</p>
+        <p class="domain">${DOMAIN_NAME}</p>
+    </header>
+
+    <main>
+        <section>
+            <h2>What runs here</h2>
+            <ul class="services">
+                <li>
+                    <span class="tag">nginx</span>
+                    The only entry point. TLSv1.2 / TLSv1.3 on port 443, self-signed
+                    certificate, FastCGI to the php-fpm container.
+                </li>
+                <li>
+                    <span class="tag">wordpress</span>
+                    WordPress with php-fpm, no web server inside. Installed
+                    non-interactively with WP-CLI on first boot.
+                </li>
+                <li>
+                    <span class="tag">mariadb</span>
+                    The database, reachable only over the internal
+                    <code>inception</code> network.
+                </li>
+                <li>
+                    <span class="tag">bonus</span>
+                    Redis object cache, Adminer, this static page, and an FTP
+                    server bound to the WordPress volume.
+                </li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Design choices</h2>
+            <div class="grid">
+                <article>
+                    <h3>Named volumes</h3>
+                    <p>Database and website files live in two Docker named volumes,
+                       backed by <code>/home/&lt;login&gt;/data</code> on the host.
+                       No bind mount: Docker owns the lifecycle.</p>
+                </article>
+                <article>
+                    <h3>Secrets, not env</h3>
+                    <p>Passwords are files under <code>secrets/</code>, mounted at
+                       <code>/run/secrets</code>. They never appear in an image
+                       layer or in <code>docker inspect</code>.</p>
+                </article>
+                <article>
+                    <h3>One job per container</h3>
+                    <p>Each service is one process, started in the foreground as
+                       PID&nbsp;1. No <code>tail&nbsp;-f</code>, no
+                       <code>while&nbsp;true</code>.</p>
+                </article>
+                <article>
+                    <h3>Dedicated network</h3>
+                    <p>Containers talk over a private bridge network; only 443
+                       (plus the bonus ports) is published on the host.</p>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>Built for the 42 Inception project — version 5.4</p>
+    </footer>
+</body>
+</html>

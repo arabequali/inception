@@ -1,0 +1,62 @@
+# ---------------------------------------------------------------------------
+# Inception - NGINX site configuration (template)
+#
+# ${DOMAIN_NAME} is substituted by envsubst at container start.
+# TLS 1.2 and 1.3 only: TLS 1.0/1.1 and SSLv3 are not offered at all.
+# ---------------------------------------------------------------------------
+
+server {
+    listen      443 ssl;
+    listen      [::]:443 ssl;
+    server_name ${DOMAIN_NAME};
+
+    # ---- TLS ------------------------------------------------------------
+    ssl_certificate     /etc/nginx/ssl/inception.crt;
+    ssl_certificate_key /etc/nginx/ssl/inception.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    # ---- document root (named volume shared with wordpress) -------------
+    root  /var/www/html;
+    index index.php index.html;
+
+    access_log /var/log/nginx/access.log;
+    error_log  /var/log/nginx/error.log warn;
+
+    client_max_body_size 64M;
+
+    # ---- static files ---------------------------------------------------
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+
+    # ---- PHP: forwarded to the php-fpm container over the docker network -
+    location ~ \.php$ {
+        # If the file does not exist, let WordPress handle the request
+        # instead of returning php-fpm's "File not found".
+        try_files $uri =404;
+        include fastcgi_params;
+        fastcgi_pass wordpress:9000;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTPS on;
+        fastcgi_param HTTP_HOST $host;
+        fastcgi_read_timeout 300;
+    }
+
+    # ---- no access to hidden files --------------------------------------
+    location ~ /\.ht {
+        deny all;
+    }
+    location = /favicon.ico {
+        log_not_found off;
+        access_log off;
+    }
+    location = /robots.txt {
+        log_not_found off;
+        access_log off;
+    }
+}
