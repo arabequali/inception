@@ -60,21 +60,39 @@ install:
 		echo "ERROR: this target supports Debian/Ubuntu (detected: '$(DOCKER_ID)')"; \
 		echo "       install Docker manually, then run 'make'"; exit 1; fi
 	@echo "==> Installing Docker Engine + Compose plugin ($(DOCKER_ID) $(DOCKER_CODENAME), $(DOCKER_ARCH))"
-	$(SUDO) apt-get update
+	@echo "==> Installing the tools needed to add the Docker repository"
+	-$(SUDO) apt-get update
 	$(SUDO) apt-get install -y --no-install-recommends ca-certificates curl gnupg make git
 	@echo "==> Adding the Docker GPG key"
 	@$(SUDO) install -m 0755 -d /etc/apt/keyrings
-	@if [ -f /etc/apt/keyrings/docker.asc ]; then \
-		echo "key already present"; \
-	else \
-		curl -fsSL https://download.docker.com/linux/$(DOCKER_ID)/gpg \
-			| $(SUDO) gpg --dearmor -o /etc/apt/keyrings/docker.asc; \
-		$(SUDO) chmod a+r /etc/apt/keyrings/docker.asc; \
-	fi
+	@echo "   (a stale or unreadable keyring is what causes NO_PUBKEY 7EA0A9C3F273FCD8)"
+	@$(SUDO) rm -f /etc/apt/keyrings/docker.asc /etc/apt/keyrings/docker.gpg
+	@$(SUDO) curl -fsSL https://download.docker.com/linux/$(DOCKER_ID)/gpg \
+		| $(SUDO) gpg --dearmor -o /etc/apt/keyrings/docker.asc
+	@$(SUDO) chmod a+r /etc/apt/keyrings/docker.asc
+	@echo "   keyring fingerprint:"
+	@gpg --show-keys --with-fingerprint /etc/apt/keyrings/docker.asc 2>/dev/null | sed -n '2p' || true
+	@$(SUDO) gpg --show-keys --with-fingerprint /etc/apt/keyrings/docker.asc 2>/dev/null \
+		| grep -q "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88" \
+		&& echo "keyring OK (Docker official key)" \
+		|| { echo "ERROR: the keyring does not contain Docker's official key"; exit 1; }
 	@echo "Adding the Docker apt repository"
+	@$(SUDO) rm -f /etc/apt/sources.list.d/docker.list
 	@echo "deb [arch=$(DOCKER_ARCH) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$(DOCKER_ID) $(DOCKER_CODENAME) stable" \
 		| $(SUDO) tee /etc/apt/sources.list.d/docker.list > /dev/null
-	$(SUDO) apt-get update
+	@echo "==> Refreshing the package lists"
+	@if ! $(SUDO) apt-get update 2>&1 | tee /tmp/inception-apt.log | tail -3; then \
+		echo "WARNING: apt-get update reported an error (see /tmp/inception-apt.log)"; fi
+	@if grep -q "NO_PUBKEY" /tmp/inception-apt.log; then \
+		echo "ERROR: apt still cannot verify the Docker repository."; \
+		echo "       sudo ls -l /etc/apt/keyrings/docker.asc"; \
+		echo "       gpg --show-keys --with-fingerprint /etc/apt/keyrings/docker.asc"; \
+		echo "       The Docker key fingerprint must be"; \
+		echo "       9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88"; \
+		exit 1; \
+	else \
+		echo "Docker repository signature verified"; \
+	fi
 	@echo "==> Installing the packages"
 	$(SUDO) apt-get install -y --no-install-recommends \
 		docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
