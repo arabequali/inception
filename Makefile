@@ -19,6 +19,10 @@
 # across make implementations).
 # ---------------------------------------------------------------------------
 
+# `docker compose` (plugin) when available, else the standalone `docker-compose`
+# (this project only uses portable subcommands: up/down/ps/logs/build/stop).
+# Detected at recipe time, not with $(shell): the Makefile must stay readable
+# by any make implementation.
 COMPOSE = docker compose
 SRCS    = ./srcs
 ENV     = $(SRCS)/.env
@@ -119,13 +123,24 @@ install:
 	fi
 	@echo "==> Installing the packages"
 	@if [ -f /tmp/inception-no-docker-repo ]; then \
-		echo "   using docker.io + docker-compose-plugin from the distribution"; \
-		$(SUDO) apt-get install -y --no-install-recommends \
-			docker.io docker-compose-plugin docker-buildx-plugin; \
+		echo "   using the distribution's docker.io (the Docker repo is unusable here)"; \
+		$(SUDO) apt-get install -y --no-install-recommends docker.io; \
 	else \
 		$(SUDO) apt-get install -y --no-install-recommends \
 			docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; \
 	fi
+	@# The compose *plugin* package is not in every Ubuntu release: install it
+	@# only if it is available, otherwise `make` falls back to `docker-compose`.
+	@if apt-cache show docker-compose-plugin > /dev/null 2>&1; then \
+		$(SUDO) apt-get install -y --no-install-recommends docker-compose-plugin; \
+	elif apt-cache show docker-compose-v2 > /dev/null 2>&1; then \
+		$(SUDO) apt-get install -y --no-install-recommends docker-compose-v2; \
+	else \
+		echo "   docker compose plugin not in the apt repositories: using docker-compose"; \
+		$(SUDO) apt-get install -y --no-install-recommends docker-compose; \
+	fi
+	@if apt-cache show docker-buildx-plugin > /dev/null 2>&1; then \
+		$(SUDO) apt-get install -y --no-install-recommends docker-buildx-plugin; fi
 	@echo "==> Enabling the docker service"
 	@$(SUDO) systemctl enable --now docker
 	@echo "==> Adding $(USER) to the docker group"
@@ -137,7 +152,8 @@ install:
 	@echo
 	@echo "==> Installed:"
 	@docker --version
-	@docker compose version
+	@(docker compose version 2>/dev/null || docker-compose version 2>/dev/null \
+		|| echo "WARNING: no compose command found")
 	@echo
 	@echo "Next: log out and back in (or run 'newgrp docker'), then 'make'."
 
@@ -147,39 +163,47 @@ install:
 
 # The two named volumes are backed by $(DATA_PATH)/{mariadb,wordpress}.
 # Docker refuses to create a missing bind source, so we create it first.
+# Every docker compose call goes through COMPOSE_CMD: the plugin
+# (`docker compose`) when available, the standalone `docker-compose` binary
+# otherwise. Only portable subcommands are used (up/down/ps/logs/build/stop/
+# start/restart), so both work. Resolved once, when the target runs.
+COMPOSE_CMD = $$(if docker compose version >/dev/null 2>&1; then echo docker compose; \
+	elif command -v docker-compose >/dev/null 2>&1; then echo docker-compose; \
+	else echo docker compose; fi)
+
 directories:
 	@echo "Using data path: $(DATA_PATH)"
 	@mkdir -p "$(DATA_PATH)/mariadb" "$(DATA_PATH)/wordpress"
 	@echo "Data directories ready: $(DATA_PATH)"
 
 up: directories
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) up -d --build
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) up -d --build
 	@echo "--> https://$$(sed -n 's/^DOMAIN_NAME=//p' $(ENV))"
 	@echo "--> bonus: http://localhost:8080 (adminer), http://localhost:8081 (static)"
 
 build: directories
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) build
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) build
 
 down:
 	@echo "Stopping and removing the containers and the network"
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) down
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) down
 
 stop:
 	@echo "Stopping the containers (data is kept)"
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) stop
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) stop
 
 start:
 	@echo "Starting the containers"
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) start
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) start
 
 restart:
 	@echo "Restarting the containers"
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) restart
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) restart
 
 # Removes containers, network, images AND volumes (all data is lost).
 clean:
 	@echo "Removing containers, network, images and volumes (DATA LOSS)"
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) down -v --rmi all --remove-orphans
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) down -v --rmi all --remove-orphans
 
 # Also removes the host data directory.
 fclean: clean
@@ -191,11 +215,11 @@ re: fclean up
 # ---- helpers ---------------------------------------------------------------
 ps:
 	@echo "State of the services"
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) ps
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) ps
 
 logs:
 	@echo "Following the logs of every service (Ctrl-C to quit)"
-	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) logs -f
+	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) logs -f
 
 # Show every secret as Docker exposes it to a container (files, not env vars).
 secrets:
