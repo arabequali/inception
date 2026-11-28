@@ -65,21 +65,36 @@ install:
 	$(SUDO) apt-get install -y --no-install-recommends ca-certificates curl gnupg make git
 	@echo "==> Adding the Docker GPG key"
 	@$(SUDO) install -m 0755 -d /etc/apt/keyrings
-	@echo "   (a stale or unreadable keyring is what causes NO_PUBKEY 7EA0A9C3F273FCD8)"
-	@$(SUDO) rm -f /etc/apt/keyrings/docker.asc /etc/apt/keyrings/docker.gpg
-	@$(SUDO) curl -fsSL https://download.docker.com/linux/$(DOCKER_ID)/gpg \
-		| $(SUDO) gpg --dearmor -o /etc/apt/keyrings/docker.asc
+	@# The key is written to a temp file first: `cmd | gpg --dearmor -o file`
+	@# hides gpg's real error (the exit status is the last command's).
+	@$(SUDO) rm -f /etc/apt/keyrings/docker.asc /etc/apt/keyrings/docker.gpg /tmp/docker.gpg
+	@if $(SUDO) curl -fsSL https://download.docker.com/linux/$(DOCKER_ID)/gpg -o /tmp/docker.gpg; then \
+		echo "   key downloaded ($(DOCKER_ARCH), $(DOCKER_ID))"; \
+	else \
+		echo "ERROR: could not download the Docker GPG key"; exit 1; fi
+	@echo "   fingerprint:"
+	@$(SUDO) gpg --show-keys --with-fingerprint /tmp/docker.gpg 2>&1 | sed -n '1,3p'
+	@if $(SUDO) gpg --show-keys --with-fingerprint /tmp/docker.gpg 2>&1 \
+			| grep -q "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88"; then \
+		echo "   keyring OK (Docker official key)"; \
+		$(SUDO) cp /tmp/docker.gpg /etc/apt/keyrings/docker.asc; \
+	else \
+		echo "ERROR: /tmp/docker.gpg does not contain Docker's official key."; \
+		echo "       The download is being altered (proxy, mirror, captive portal)."; \
+		exit 1; fi
 	@$(SUDO) chmod a+r /etc/apt/keyrings/docker.asc
-	@echo "   keyring fingerprint:"
-	@gpg --show-keys --with-fingerprint /etc/apt/keyrings/docker.asc 2>/dev/null | sed -n '2p' || true
-	@$(SUDO) gpg --show-keys --with-fingerprint /etc/apt/keyrings/docker.asc 2>/dev/null \
-		| grep -q "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88" \
-		&& echo "keyring OK (Docker official key)" \
-		|| { echo "ERROR: the keyring does not contain Docker's official key"; exit 1; }
+	@# Older apt (<= 2.4, e.g. Ubuntu 22.04) cannot read an ASCII-armored key
+	@# in signed-by: it must be the dearmored binary keyring.
+	@if ! $(SUDO) gpg --dearmor --yes -o /etc/apt/keyrings/docker.asc.tmp /etc/apt/keyrings/docker.asc 2>/dev/null; then \
+		echo "ERROR: could not dearmor the keyring"; exit 1; fi
+	@$(SUDO) mv /etc/apt/keyrings/docker.asc.tmp /etc/apt/keyrings/docker.asc
+	@$(SUDO) chmod a+r /etc/apt/keyrings/docker.asc
+	@echo "   keyring written to /etc/apt/keyrings/docker.asc"
 	@echo "Adding the Docker apt repository"
 	@$(SUDO) rm -f /etc/apt/sources.list.d/docker.list
-	@echo "deb [arch=$(DOCKER_ARCH) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$(DOCKER_ID) $(DOCKER_CODENAME) stable" \
+	@echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$(DOCKER_ID) $(DOCKER_CODENAME) stable" \
 		| $(SUDO) tee /etc/apt/sources.list.d/docker.list > /dev/null
+	@$(SUDO) cat /etc/apt/sources.list.d/docker.list
 	@echo "==> Refreshing the package lists"
 	@if ! $(SUDO) apt-get update 2>&1 | tee /tmp/inception-apt.log | tail -3; then \
 		echo "WARNING: apt-get update reported an error (see /tmp/inception-apt.log)"; fi
@@ -89,6 +104,8 @@ install:
 		echo "       gpg --show-keys --with-fingerprint /etc/apt/keyrings/docker.asc"; \
 		echo "       The Docker key fingerprint must be"; \
 		echo "       9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88"; \
+		echo "       Also check the architecture on the repo line:"; \
+		echo "       dpkg --print-architecture   (must match arch= in docker.list)"; \
 		exit 1; \
 	else \
 		echo "Docker repository signature verified"; \

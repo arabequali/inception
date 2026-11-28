@@ -32,7 +32,18 @@ sudo usermod -aG docker "$USER"      # then log out and back in
 ```
 
 `make install` refuses to run on anything but Debian/Ubuntu, and skips what is
-already installed (keyring, repository, packages, group membership).
+already installed (packages, group membership).
+
+It fetches the Docker GPG key to `/tmp/docker.gpg`, prints its fingerprint and
+checks that it is Docker's official one
+(`9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88`), then installs the
+**dearmored** binary keyring — some apt versions cannot read an armored `.asc`
+in `signed-by=`, which shows up as `NO_PUBKEY 7EA0A9C3F273FCD8`.
+
+If apt still reports `NO_PUBKEY` for `download.docker.com`, compare the
+architecture: `dpkg --print-architecture` must match the `arch=` field of the
+repo line (the target writes none, so apt infers it) and the key is the one for
+your architecture.
 
 Add the domain to the host file of the VM (and of the machine you browse from):
 
