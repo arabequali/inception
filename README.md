@@ -27,10 +27,14 @@ credentials are handled without ever writing them in an image.
 
 ## Instructions
 
-Requirements: a virtual machine with Docker Engine + Compose plugin, `make`,
-`git`, and the ports 443 / 8080 / 8081 / 21 / 30000-30009 free.
+Requirements: a virtual machine (Debian or Ubuntu) with `make`, `git`, and the
+ports 443 / 8080 / 8081 / 21 / 30000-30009 free. Docker is installed by
+`make install` if you do not have it yet.
 
 ```sh
+# 0. Docker Engine + Compose plugin (Debian/Ubuntu, official repository)
+make install                     # then log out and back in (docker group)
+
 # 1. configuration: already done for avally, adjust if you reuse the repo
 vi srcs/.env                     # LOGIN, DOMAIN_NAME, WP_URL, DATA_PATH
                                  # secrets/*.txt already hold generated passwords
@@ -44,9 +48,9 @@ make
 # 4. open https://avally.42.fr (accept the self-signed certificate)
 ```
 
-Other targets: `make ps`, `make logs`, `make down`, `make clean`
-(removes images and volumes), `make fclean` (also removes
-`/home/avally/data`), `make re`.
+Other targets: `make install` (Docker + Compose plugin), `make ps`,
+`make logs`, `make down`, `make clean` (removes images and volumes),
+`make fclean` (also removes `/home/avally/data`), `make re`.
 
 Credentials are in `secrets/` (`WP_ADMIN_PASSWORD` in
 `secrets/credentials.txt`). See `USER_DOC.md` for day-to-day use and

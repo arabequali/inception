@@ -1,7 +1,10 @@
 # ---------------------------------------------------------------------------
 # Inception - top level Makefile
 #
-#   make          / make up   -> build the images and start the stack
+#   make install              -> install Docker Engine + Compose plugin on the
+#                                VM (Debian/Ubuntu, official Docker repository)
+#                                and add your user to the docker group
+#   make                      / make up   -> build the images and start the stack
 #   make down                 -> stop and remove containers + network
 #   make clean                -> down + remove images and volumes (DATA LOSS)
 #   make fclean               -> clean + remove the host data directory
@@ -10,6 +13,10 @@
 #
 # The subject requires that this Makefile sets up the whole application,
 # i.e. it builds the images through docker-compose.yml.
+#
+# NOTE: every shell command is written as $$( ... ) and every shell variable
+# as $$NAME, so that `make` hands it to /bin/sh untouched (it stays portable
+# across make implementations).
 # ---------------------------------------------------------------------------
 
 COMPOSE = docker compose
@@ -19,40 +26,111 @@ ENV     = $(SRCS)/.env
 # Default: build everything and run it.
 all: up
 
-# ---- host data directory ---------------------------------------------------
+# ---------------------------------------------------------------------------
+# Configuration detected from the host
+# ---------------------------------------------------------------------------
+
+# Root of the two named volumes, read from srcs/.env.
+DATA_PATH := $$(sed -n 's/^DATA_PATH=//p' $(ENV) 2>/dev/null)
+
+# Distribution and architecture, used to pick the right Docker repository.
+DOCKER_ID       := $$(. /etc/os-release 2>/dev/null && echo $$ID)
+DOCKER_CODENAME := $$(. /etc/os-release 2>/dev/null && echo $$VERSION_CODENAME)
+DOCKER_ARCH     := $$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/; s/armv7l/armhf/')
+
+# `make install` uses sudo: the Docker repository and packages need root.
+# Running as root already works too (sudo is then a no-op passthrough).
+SUDO = sudo
+
+
+# ---------------------------------------------------------------------------
+# install - Docker Engine + Compose plugin on the VM
+#
+# Uses the official Docker repository, because it is the only place that ships
+# the `docker compose` plugin (the Debian `docker-compose` package is the old
+# v1 python binary, which cannot read this project's compose file).
+# Requires sudo. Safe to re-run: already-installed parts are skipped.
+# ---------------------------------------------------------------------------
+
+install:
+	@echo "==> Checking the distribution"
+	@if [ ! -r /etc/os-release ]; then \
+		echo "ERROR: /etc/os-release not found, cannot detect the distribution"; exit 1; fi
+	@if [ "$(DOCKER_ID)" != "debian" ] && [ "$(DOCKER_ID)" != "ubuntu" ]; then \
+		echo "ERROR: this target supports Debian/Ubuntu (detected: '$(DOCKER_ID)')"; \
+		echo "       install Docker manually, then run 'make'"; exit 1; fi
+	@echo "==> Installing Docker Engine + Compose plugin ($(DOCKER_ID) $(DOCKER_CODENAME), $(DOCKER_ARCH))"
+	$(SUDO) apt-get update
+	$(SUDO) apt-get install -y --no-install-recommends ca-certificates curl gnupg make git
+	@echo "==> Adding the Docker GPG key"
+	@$(SUDO) install -m 0755 -d /etc/apt/keyrings
+	@if [ -f /etc/apt/keyrings/docker.asc ]; then \
+		echo "key already present"; \
+	else \
+		curl -fsSL https://download.docker.com/linux/$(DOCKER_ID)/gpg \
+			| $(SUDO) gpg --dearmor -o /etc/apt/keyrings/docker.asc; \
+		$(SUDO) chmod a+r /etc/apt/keyrings/docker.asc; \
+	fi
+	@echo "Adding the Docker apt repository"
+	@echo "deb [arch=$(DOCKER_ARCH) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$(DOCKER_ID) $(DOCKER_CODENAME) stable" \
+		| $(SUDO) tee /etc/apt/sources.list.d/docker.list > /dev/null
+	$(SUDO) apt-get update
+	@echo "==> Installing the packages"
+	$(SUDO) apt-get install -y --no-install-recommends \
+		docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+	@echo "==> Enabling the docker service"
+	@$(SUDO) systemctl enable --now docker
+	@echo "==> Adding $(USER) to the docker group"
+	@if id -nG "$(USER)" 2>/dev/null | grep -qw docker; then \
+		echo "already a member of the docker group"; \
+	else \
+		$(SUDO) usermod -aG docker "$(USER)" && echo "added: log out and back in to use docker without sudo"; \
+	fi
+	@echo
+	@echo "==> Installed:"
+	@docker --version
+	@docker compose version
+	@echo
+	@echo "Next: log out and back in (or run 'newgrp docker'), then 'make'."
+
+# ---------------------------------------------------------------------------
+# Build / run
+# ---------------------------------------------------------------------------
+
 # The two named volumes are backed by $(DATA_PATH)/{mariadb,wordpress}.
 # Docker refuses to create a missing bind source, so we create it first.
-# DATA_PATH is read from srcs/.env (falls back to /home/avally/data).
-DATA_PATH := $(shell sed -n 's/^DATA_PATH=//p' $(ENV) 2>/dev/null)
-
-$(info Using data path: $(DATA_PATH))
-
 directories:
-	@mkdir -p $(DATA_PATH)/mariadb $(DATA_PATH)/wordpress
+	@echo "Using data path: $(DATA_PATH)"
+	@mkdir -p "$(DATA_PATH)/mariadb" "$(DATA_PATH)/wordpress"
 	@echo "Data directories ready: $(DATA_PATH)"
 
 up: directories
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) up -d --build
-	@echo "--> https://$(shell sed -n 's/^DOMAIN_NAME=//p' $(ENV))"
+	@echo "--> https://$$(sed -n 's/^DOMAIN_NAME=//p' $(ENV))"
 	@echo "--> bonus: http://localhost:8080 (adminer), http://localhost:8081 (static)"
 
 build: directories
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) build
 
 down:
+	@echo "Stopping and removing the containers and the network"
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) down
 
 stop:
+	@echo "Stopping the containers (data is kept)"
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) stop
 
 start:
+	@echo "Starting the containers"
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) start
 
 restart:
+	@echo "Restarting the containers"
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) restart
 
 # Removes containers, network, images AND volumes (all data is lost).
 clean:
+	@echo "Removing containers, network, images and volumes (DATA LOSS)"
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) down -v --rmi all --remove-orphans
 
 # Also removes the host data directory.
@@ -64,9 +142,11 @@ re: fclean up
 
 # ---- helpers ---------------------------------------------------------------
 ps:
+	@echo "State of the services"
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) ps
 
 logs:
+	@echo "Following the logs of every service (Ctrl-C to quit)"
 	$(COMPOSE) -f $(SRCS)/docker-compose.yml --env-file $(ENV) logs -f
 
 # Show every secret as Docker exposes it to a container (files, not env vars).
@@ -76,4 +156,4 @@ secrets:
 	@echo "--- mounted inside mariadb ---"
 	@docker exec mariadb ls -l /run/secrets 2>/dev/null || true
 
-.PHONY: all directories up build down stop start restart clean fclean re ps logs secrets
+.PHONY: all install directories up build down stop start restart clean fclean re ps logs secrets

@@ -15,10 +15,24 @@ For the user-facing side, read `USER_DOC.md`.
 | Your user in the `docker` group | Run docker without `sudo` |
 | Ports 443, 8080, 8081, 21, 30000-30009 free | Published ports |
 
+The simplest way (Debian/Ubuntu): let the Makefile install the official
+Docker repository, the Engine and the Compose plugin, and add you to the
+`docker` group.
+
+```sh
+make install                         # sudo is used internally
+newgrp docker                        # or log out and back in
+```
+
+By hand, if you prefer:
+
 ```sh
 sudo apt update && sudo apt install -y docker.io docker-compose-plugin make git
 sudo usermod -aG docker "$USER"      # then log out and back in
 ```
+
+`make install` refuses to run on anything but Debian/Ubuntu, and skips what is
+already installed (keyring, repository, packages, group membership).
 
 Add the domain to the host file of the VM (and of the machine you browse from):
 
