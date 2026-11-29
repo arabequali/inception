@@ -82,11 +82,13 @@ Every password lives in `secrets/`, **never** in the repository's tracked files:
 | `secrets/credentials.txt` | `WP_ADMIN_PASSWORD=` and `WP_USER_PASSWORD=` | `wordpress` |
 | `secrets/ftp_password.txt` | FTP user password | `ftp` |
 
-Docker mounts each file read-only inside the container at
+These files are not stored in git: `make secrets` creates any that are
+missing (with a random password) and keeps the existing ones, so a fresh clone
+still builds. Docker mounts each file read-only inside the container at
 `/run/secrets/<name>`. To see them as the containers see them:
 
 ```sh
-make secrets                      # lists secrets/ and /run/secrets inside mariadb
+make show-secrets                 # lists secrets/ and /run/secrets inside mariadb
 docker exec mariadb cat /run/secrets/db_password
 ```
 

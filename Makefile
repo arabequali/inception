@@ -171,17 +171,51 @@ COMPOSE_CMD = $$(if docker compose version >/dev/null 2>&1; then echo docker com
 	elif command -v docker-compose >/dev/null 2>&1; then echo docker-compose; \
 	else echo docker compose; fi)
 
+# The four secret files are git-ignored (a password in the repository fails the
+# project), so a fresh clone has none. This target creates the missing ones
+# with random passwords and leaves the existing ones untouched.
+# No secret is ever written into a Dockerfile, an image or an env variable:
+# docker-compose mounts each file at /run/secrets/<name>.
+secrets:
+	@mkdir -p ./secrets
+	@gen() { \
+		if command -v openssl >/dev/null 2>&1; then \
+			openssl rand -hex 24; \
+		elif command -v python3 >/dev/null 2>&1; then \
+			python3 -c "import secrets;print(secrets.token_urlsafe(24))"; \
+		else \
+			head -c 32 /dev/urandom | base64 | tr -d '\n=+/'; echo; \
+		fi; \
+	}; \
+	for f in db_password db_root_password ftp_password; do \
+		if [ -s "./secrets/$$f.txt" ]; then \
+			echo "   secrets/$$f.txt exists, kept"; \
+		else \
+			gen > "./secrets/$$f.txt"; \
+			echo "   secrets/$$f.txt generated"; \
+		fi; \
+	done; \
+	if [ -s ./secrets/credentials.txt ]; then \
+		echo "   secrets/credentials.txt exists, kept"; \
+	else \
+		printf 'WP_ADMIN_PASSWORD=%s\nWP_USER_PASSWORD=%s\n' "$$(gen)" "$$(gen)" \
+			> ./secrets/credentials.txt; \
+		echo "   secrets/credentials.txt generated"; \
+	fi
+	@chmod 600 ./secrets/*.txt
+	@echo "Secrets ready in ./secrets (git-ignored). Passwords: ./secrets/credentials.txt"
+
 directories:
 	@echo "Using data path: $(DATA_PATH)"
 	@mkdir -p "$(DATA_PATH)/mariadb" "$(DATA_PATH)/wordpress"
 	@echo "Data directories ready: $(DATA_PATH)"
 
-up: directories
+up: secrets directories
 	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) up -d --build
 	@echo "--> https://$$(sed -n 's/^DOMAIN_NAME=//p' $(ENV))"
 	@echo "--> bonus: http://localhost:8080 (adminer), http://localhost:8081 (static)"
 
-build: directories
+build: secrets directories
 	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) build
 
 down:
@@ -222,10 +256,10 @@ logs:
 	$(COMPOSE_CMD) -f $(SRCS)/docker-compose.yml --env-file $(ENV) logs -f
 
 # Show every secret as Docker exposes it to a container (files, not env vars).
-secrets:
+show-secrets:
 	@echo "--- secrets/ (git-ignored) ---"
 	@ls -l ./secrets
 	@echo "--- mounted inside mariadb ---"
 	@docker exec mariadb ls -l /run/secrets 2>/dev/null || true
 
-.PHONY: all install directories up build down stop start restart clean fclean re ps logs secrets
+.PHONY: all install secrets directories up build down stop start restart clean fclean re ps logs show-secrets

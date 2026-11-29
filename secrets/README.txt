@@ -19,6 +19,9 @@ Rules
 * Every *.txt file here is ignored by git (see .gitignore). Only this
   README is tracked. NEVER commit a real password: the subject fails the
   project if credentials are found in the repository.
+* `make secrets` creates any missing file with a random password and leaves
+  the existing ones untouched, so a fresh clone can build straight away.
+  Run it once after cloning; `make` / `make up` also call it.
 * The four files currently hold randomly generated passwords (login
   `avally`), safe to use as-is. To rotate one, overwrite the file with a
   single line, then recreate the container that reads it.

@@ -72,10 +72,12 @@ WP_URL=https://avally.42.fr
 DATA_PATH=/home/avally/data
 ```
 
-**`secrets/`** — the four files already hold generated passwords (38, 38, 32
-and 27 characters, alphanumeric + `-`/`_` only, so they are safe inside SQL
-literals and `chpasswd` lines). To regenerate one, write a single line, no
-trailing space, no quotes:
+**`secrets/`** — the four files are git-ignored, so a fresh clone has none:
+`make secrets` creates the missing ones (random, 32 characters, alphanumeric +
+`-`/`_` only, so they are safe inside SQL literals and `chpasswd` lines) and
+never overwrites an existing file. `make` and `make up` call it first.
+
+To regenerate one by hand, write a single line, no trailing space, no quotes:
 
 ```sh
 # random, shell-safe password
